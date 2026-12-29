@@ -1,0 +1,246 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model TournamentConfig {
+  id              String   @id @default("default")
+  societyName     String   @default("Society Cricket League")
+  tournamentName  String   @default("Premier Cricket Cup")
+  season          String   @default("2026")
+  defaultEntryFee Int      @default(500)
+  wingsJson       String   @default("[\"A\",\"B\",\"C\",\"D\"]")
+  rulesJson       String   @default("{}")
+  updatedAt       DateTime @updatedAt
+}
+
+model Member {
+  id          String   @id @default(cuid())
+  name        String
+  tagCode     String   @unique
+  role        String   @default("COORDINATOR")
+  pin         String   @default("1234")
+  phone       String   @default("")
+  color       String   @default("#059669")
+  isActive    Boolean  @default(true)
+  currentView String   @default("Overview")
+  lastSeenAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  tasks       TaskItem[]
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  memberId   String?
+  memberTag  String
+  memberName String
+  module     String
+  action     String
+  details    String   @default("")
+  createdAt  DateTime @default(now())
+}
+
+model FlatUnit {
+  id           String   @id @default(cuid())
+  wing         String
+  floor        Int      @default(1)
+  flatNo       String
+  uniqueKey    String   @unique
+  visitStatus  String   @default("NOT_VISITED")
+  notes        String   @default("")
+  updatedByTag String   @default("")
+  updatedAt    DateTime @updatedAt
+}
+
+model Section {
+  id               String        @id @default(cuid())
+  name             String        @unique
+  description      String        @default("")
+  defaultBasePrice Int           @default(100)
+  color            String        @default("#2563eb")
+  sortOrder        Int           @default(0)
+  players          PlayerEntry[]
+  createdAt        DateTime      @default(now())
+}
+
+model Team {
+  id          String        @id @default(cuid())
+  name        String        @unique
+  shortName   String
+  color       String        @default("#059669")
+  ownerName   String        @default("")
+  captainName String        @default("")
+  purseTotal  Int           @default(10000)
+  purseSpent  Int           @default(0)
+  notes       String        @default("")
+  players     PlayerEntry[]
+  createdAt   DateTime      @default(now())
+}
+
+model PlayerEntry {
+  id                  String    @id @default(cuid())
+  playerCode          String    @unique
+  name                String
+  phone               String    @default("")
+  wing                String    @default("A")
+  flatNo              String    @default("")
+  age                 Int?
+  role                String    @default("ALL_ROUNDER")
+  battingStyle        String    @default("Right-Hand")
+  bowlingStyle        String    @default("Right-Arm Medium")
+  jerseySize          String    @default("L")
+  jerseyNumber        String    @default("")
+  availability        String    @default("BOTH")
+  sectionId           String?
+  section             Section?  @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  feeAmount           Int       @default(500)
+  paymentStatus       String    @default("PENDING")
+  paymentMode         String    @default("NONE")
+  transactionRef      String    @default("")
+  collectedByMemberId String?
+  collectedByTag      String    @default("")
+  collectedAt         DateTime?
+  cashHandedOver      Boolean   @default(false)
+  cashHandedOverAt    DateTime?
+  teamId              String?
+  team                Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  basePrice           Int       @default(100)
+  soldPrice           Int?
+  auctionStatus       String    @default("POOL")
+  isCaptain           Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+}
+
+model FinancialTransaction {
+  id               String   @id @default(cuid())
+  type             String
+  category         String
+  title            String
+  amount           Int
+  mode             String   @default("ONLINE")
+  reference        String   @default("")
+  relatedMemberId  String?
+  relatedMemberTag String   @default("")
+  notes            String   @default("")
+  recordedByTag    String   @default("")
+  createdAt        DateTime @default(now())
+}
+
+model TaskItem {
+  id               String    @id @default(cuid())
+  title            String
+  description      String    @default("")
+  category         String    @default("GENERAL")
+  priority         String    @default("MEDIUM")
+  status           String    @default("TODO")
+  estimatedMinutes Int       @default(30)
+  wingScope        String    @default("")
+  assignedToId     String?
+  assignedTo       Member?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedToTag    String    @default("")
+  assignedToName   String    @default("")
+  dueDate          String    @default("")
+  createdByTag     String    @default("")
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model AuctionState {
+  id                  String   @id @default("live")
+  status              String   @default("IDLE")
+  activeSectionId     String?
+  currentPlayerId     String?
+  currentBid          Int      @default(0)
+  highestBidderTeamId String?
+  gavelCall           String   @default("OPEN")
+  roundNumber         Int      @default(1)
+  bidHistoryJson      String   @default("[]")
+  updatedByTag        String   @default("")
+  updatedAt           DateTime @updatedAt
+}
+
+model Match {
+  id                String      @id @default(cuid())
+  matchNumber       Int
+  title             String
+  stage             String      @default("LEAGUE")
+  ground            String      @default("Society Turf")
+  scheduledAt       String      @default("")
+  status            String      @default("SCHEDULED")
+  teamAId           String
+  teamBId           String
+  tossWinnerId      String?
+  tossDecision      String?
+  oversPerInnings   Int         @default(6)
+  maxOversPerBowler Int         @default(2)
+  rulesOverrideJson String      @default("{}")
+  currentInnings    Int         @default(1)
+  battingTeamId     String?
+  bowlingTeamId     String?
+  strikerId         String?
+  nonStrikerId      String?
+  currentBowlerId   String?
+  winnerTeamId      String?
+  resultSummary     String      @default("")
+  manOfTheMatchId   String?
+  scorerTag         String      @default("")
+  innings           Innings[]
+  balls             BallEvent[]
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+}
+
+model Innings {
+  id             String      @id @default(cuid())
+  matchId        String
+  match          Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  inningsNumber  Int
+  battingTeamId  String
+  bowlingTeamId  String
+  totalRuns      Int         @default(0)
+  wickets        Int         @default(0)
+  legalBalls     Int         @default(0)
+  extrasWide     Int         @default(0)
+  extrasNoBall   Int         @default(0)
+  extrasByes     Int         @default(0)
+  extrasLegByes  Int         @default(0)
+  extrasPenalty  Int         @default(0)
+  targetRuns     Int?
+  isCompleted    Boolean     @default(false)
+  balls          BallEvent[]
+
+  @@unique([matchId, inningsNumber])
+}
+
+model BallEvent {
+  id                String   @id @default(cuid())
+  matchId           String
+  match             Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  inningsId         String
+  innings           Innings  @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  overNumber        Int
+  ballInOver        Int
+  sequence          Int
+  strikerId         String
+  nonStrikerId      String
+  bowlerId          String
+  runsBat           Int      @default(0)
+  extraType         String   @default("NONE")
+  extraRuns         Int      @default(0)
+  totalBallRuns     Int      @default(0)
+  isLegalBall       Boolean  @default(true)
+  isWicket          Boolean  @default(false)
+  wicketType        String   @default("NONE")
+  dismissedPlayerId String?
+  fielderId         String?
+  shotZone          String   @default("")
+  commentary        String   @default("")
+  scoredByTag       String   @default("")
+  createdAt         DateTime @default(now())
+}

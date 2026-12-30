@@ -29,11 +29,11 @@ export async function GET(req: NextRequest) {
         prisma.taskItem.count({ where: { status: { not: "DONE" } } }),
       ]);
 
-    let wings: string[] = ["A", "B", "C", "D"];
+    let wings: string[] = ["A", "B"];
     try {
       wings = JSON.parse(config.wingsJson);
     } catch {
-      wings = ["A", "B", "C", "D"];
+      wings = ["A", "B"];
     }
 
     const now = Date.now();

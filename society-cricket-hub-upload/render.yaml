@@ -3,7 +3,7 @@ services:
     name: society-cricket-hub
     runtime: node
     plan: free
-    buildCommand: npm install && npm run cloud:build
+    buildCommand: npm install --include=dev && npm run cloud:build
     startCommand: npm run cloud:start
     healthCheckPath: /api/health
     envVars:

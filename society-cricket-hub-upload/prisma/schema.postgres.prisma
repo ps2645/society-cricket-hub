@@ -13,7 +13,10 @@ model TournamentConfig {
   tournamentName  String   @default("Premier Cricket Cup")
   season          String   @default("2026")
   defaultEntryFee Int      @default(500)
-  wingsJson       String   @default("[\"A\",\"B\",\"C\",\"D\"]")
+  wingsJson       String   @default("[\"A\",\"B\"]")
+  upiId           String   @default("")
+  upiPayeeName    String   @default("")
+  upiQrImage      String   @default("")
   rulesJson       String   @default("{}")
   updatedAt       DateTime @updatedAt
 }
@@ -89,6 +92,7 @@ model PlayerEntry {
   wing                String    @default("A")
   flatNo              String    @default("")
   age                 Int?
+  gender              String    @default("MALE")
   role                String    @default("ALL_ROUNDER")
   battingStyle        String    @default("Right-Hand")
   bowlingStyle        String    @default("Right-Arm Medium")

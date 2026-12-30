@@ -12,7 +12,7 @@ export async function GET() {
     config: config
       ? {
           ...config,
-          wings: JSON.parse(config.wingsJson || '["A","B","C","D"]'),
+          wings: JSON.parse(config.wingsJson || '["A","B"]'),
           rules: parseRules(config.rulesJson),
         }
       : null,
@@ -23,7 +23,17 @@ export async function PATCH(req: NextRequest) {
   try {
     const actor = await getActiveMember(req);
     const body = await req.json();
-    const { societyName, tournamentName, season, defaultEntryFee, wings, rules } = body;
+    const {
+      societyName,
+      tournamentName,
+      season,
+      defaultEntryFee,
+      wings,
+      upiId,
+      upiPayeeName,
+      upiQrImage,
+      rules,
+    } = body;
 
     const existing = await prisma.tournamentConfig.findUnique({ where: { id: "default" } });
     const mergedRules = rules
@@ -38,6 +48,9 @@ export async function PATCH(req: NextRequest) {
         ...(season !== undefined ? { season } : {}),
         ...(typeof defaultEntryFee === "number" ? { defaultEntryFee } : {}),
         ...(Array.isArray(wings) ? { wingsJson: JSON.stringify(wings) } : {}),
+        ...(upiId !== undefined ? { upiId: String(upiId).trim() } : {}),
+        ...(upiPayeeName !== undefined ? { upiPayeeName: String(upiPayeeName).trim() } : {}),
+        ...(upiQrImage !== undefined ? { upiQrImage: String(upiQrImage) } : {}),
         ...(rules ? { rulesJson: JSON.stringify(mergedRules) } : {}),
       },
       create: {
@@ -46,7 +59,10 @@ export async function PATCH(req: NextRequest) {
         tournamentName: tournamentName || "Premier Society Cup",
         season: season || "2026",
         defaultEntryFee: typeof defaultEntryFee === "number" ? defaultEntryFee : 500,
-        wingsJson: JSON.stringify(Array.isArray(wings) ? wings : ["A", "B", "C", "D"]),
+        wingsJson: JSON.stringify(Array.isArray(wings) ? wings : ["A", "B"]),
+        upiId: upiId ? String(upiId).trim() : "",
+        upiPayeeName: upiPayeeName ? String(upiPayeeName).trim() : "",
+        upiQrImage: upiQrImage ? String(upiQrImage) : "",
         rulesJson: JSON.stringify(mergedRules),
       },
     });
@@ -57,7 +73,7 @@ export async function PATCH(req: NextRequest) {
       memberName: actor?.name ?? "Organizer",
       module: "SETTINGS",
       action: "Updated Tournament Config & Rules",
-      details: `${updated.societyName} • ${updated.tournamentName}`,
+      details: `${updated.societyName} • Fee ₹${updated.defaultEntryFee}`,
       topic: "rules",
     });
 

@@ -19,6 +19,7 @@ interface PoolPlayer {
   name: string;
   wing: string;
   flatNo: string;
+  gender: string;
   role: string;
   jerseySize: string;
   availability: string;
@@ -35,6 +36,7 @@ export function PoolTab() {
   const [sections, setSections] = useState<Section[]>([]);
   const [players, setPlayers] = useState<PoolPlayer[]>([]);
   const [activeSectionFilter, setActiveSectionFilter] = useState<string>("ALL");
+  const [genderFilter, setGenderFilter] = useState<string>("ALL");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [targetSectionId, setTargetSectionId] = useState<string>("");
   const [updateBase, setUpdateBase] = useState(true);
@@ -100,6 +102,7 @@ export function PoolTab() {
   };
 
   const filteredPlayers = players.filter((p) => {
+    if (genderFilter !== "ALL" && p.gender !== genderFilter) return false;
     if (activeSectionFilter === "ALL") return true;
     if (activeSectionFilter === "UNGROUPED") return !p.sectionId;
     return p.sectionId === activeSectionFilter;
@@ -124,10 +127,11 @@ export function PoolTab() {
       [
         {
           heading: "Player Pool List",
-          headers: ["Code", "Name", "Flat", "Role", "Section", "Base Price (₹)", "Payment", "Auction / Team", "Jersey"],
+          headers: ["Code", "Name", "Gender", "Flat", "Role", "Section", "Base Price (₹)", "Payment", "Auction / Team", "Jersey"],
           rows: filteredPlayers.map((p) => [
             p.playerCode,
             p.name,
+            p.gender,
             `${p.wing}-${p.flatNo}`,
             p.role,
             p.section?.name || "Ungrouped",
@@ -159,10 +163,11 @@ export function PoolTab() {
       [
         {
           sheetName: "Player Pool",
-          headers: ["Code", "Name", "Wing", "Flat", "Role", "Section", "Base Price", "Payment", "Auction Status", "Team", "Jersey", "Availability"],
+          headers: ["Code", "Name", "Gender", "Wing", "Flat", "Role", "Section", "Base Price", "Payment", "Auction Status", "Team", "Jersey", "Availability"],
           rows: filteredPlayers.map((p) => [
             p.playerCode,
             p.name,
+            p.gender,
             p.wing,
             p.flatNo,
             p.role,
@@ -237,6 +242,15 @@ export function PoolTab() {
             >
               Ungrouped ({players.filter((p) => !p.sectionId).length})
             </button>
+            <select
+              value={genderFilter}
+              onChange={(e) => setGenderFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+            >
+              <option value="ALL">All Genders</option>
+              <option value="MALE">Male ({players.filter((p) => p.gender !== "FEMALE").length})</option>
+              <option value="FEMALE">Female ({players.filter((p) => p.gender === "FEMALE").length})</option>
+            </select>
             {sections.map((s) => {
               const cnt = players.filter((p) => p.sectionId === s.id).length;
               const isSelected = activeSectionFilter === s.id;
@@ -384,7 +398,10 @@ export function PoolTab() {
                     {p.name} <span className="text-[10px] text-slate-400">({p.playerCode})</span>
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Jersey {p.jerseySize} • {p.availability}
+                    <span className={p.gender === "FEMALE" ? "font-bold text-pink-700" : "font-bold text-blue-700"}>
+                      {p.gender === "FEMALE" ? "Female" : "Male"}
+                    </span>{" "}
+                    • Jersey {p.jerseySize} • {p.availability}
                   </div>
                 </td>
                 <td className="px-3 py-2.5">

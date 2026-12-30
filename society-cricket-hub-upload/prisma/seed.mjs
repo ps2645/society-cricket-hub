@@ -28,19 +28,28 @@ const DEFAULT_RULES = {
 };
 
 async function main() {
-  await prisma.tournamentConfig.upsert({
-    where: { id: "default" },
-    update: {},
-    create: {
-      id: "default",
-      societyName: "Society Cricket League",
-      tournamentName: "Premier Society Cup",
-      season: "2026",
-      defaultEntryFee: 500,
-      wingsJson: JSON.stringify(["A", "B", "C", "D"]),
-      rulesJson: JSON.stringify(DEFAULT_RULES),
-    },
-  });
+  const existingConfig = await prisma.tournamentConfig.findUnique({ where: { id: "default" } });
+  if (!existingConfig) {
+    await prisma.tournamentConfig.create({
+      data: {
+        id: "default",
+        societyName: "Society Cricket League",
+        tournamentName: "Premier Society Cup",
+        season: "2026",
+        defaultEntryFee: 500,
+        wingsJson: JSON.stringify(["A", "B"]),
+        rulesJson: JSON.stringify(DEFAULT_RULES),
+      },
+    });
+  } else if (existingConfig.wingsJson === '["A","B","C","D"]') {
+    const cdPlayers = await prisma.playerEntry.count({ where: { wing: { in: ["C", "D"] } } });
+    if (cdPlayers === 0) {
+      await prisma.tournamentConfig.update({
+        where: { id: "default" },
+        data: { wingsJson: JSON.stringify(["A", "B"]) },
+      });
+    }
+  }
 
   const starterMembers = [
     { name: "Admin Organizer", tagCode: "M-01", role: "ADMIN", pin: "1234", phone: "", color: "#059669" },
@@ -60,7 +69,7 @@ async function main() {
     { name: "Marquee / Icon", description: "Top-tier all-rounders & captains", defaultBasePrice: 500, color: "#d97706", sortOrder: 1 },
     { name: "Grade A - Open", description: "Experienced society players", defaultBasePrice: 300, color: "#059669", sortOrder: 2 },
     { name: "Grade B - Regular", description: "Regular society participants", defaultBasePrice: 150, color: "#2563eb", sortOrder: 3 },
-    { name: "Kids / U-14 & Veterans", description: "Junior & senior special pool", defaultBasePrice: 100, color: "#7c3aed", sortOrder: 4 },
+    { name: "Women's Division", description: "Women's league pool", defaultBasePrice: 150, color: "#db2777", sortOrder: 4 },
   ];
 
   for (const s of sections) {
@@ -84,16 +93,33 @@ async function main() {
     },
   });
 
-  const wings = ["A", "B", "C", "D"];
-  for (const wing of wings) {
-    for (let floor = 1; floor <= 3; floor++) {
-      for (let unit = 1; unit <= 2; unit++) {
-        const flatNo = `${floor}0${unit}`;
-        const uniqueKey = `${wing}-${flatNo}`;
+  // Remove stale C/D seed flats if no players exist in C/D
+  const cdPlayersCount = await prisma.playerEntry.count({ where: { wing: { in: ["C", "D"] } } });
+  if (cdPlayersCount === 0) {
+    await prisma.flatUnit.deleteMany({ where: { wing: { in: ["C", "D"] } } });
+  }
+
+  // Wing A: 17 floors x 4 flats (101..104 -> 1701..1704)
+  // Wing B: 15 floors x 4 flats (101..104 -> 1501..1504)
+  const wingLayouts = [
+    { wing: "A", floors: 17, units: 4 },
+    { wing: "B", floors: 15, units: 4 },
+  ];
+  for (const layout of wingLayouts) {
+    for (let floor = 1; floor <= layout.floors; floor++) {
+      for (let unit = 1; unit <= layout.units; unit++) {
+        const flatNo = `${floor}${String(unit).padStart(2, "0")}`;
+        const uniqueKey = `${layout.wing}-${flatNo}`;
         await prisma.flatUnit.upsert({
           where: { uniqueKey },
           update: {},
-          create: { wing, floor, flatNo, uniqueKey, visitStatus: "NOT_VISITED" },
+          create: {
+            wing: layout.wing,
+            floor,
+            flatNo,
+            uniqueKey,
+            visitStatus: "NOT_VISITED",
+          },
         });
       }
     }
@@ -106,7 +132,7 @@ async function main() {
     await prisma.taskItem.createMany({
       data: [
         {
-          title: "Wing A & B Door-to-Door Entry Collection",
+          title: "Wing A (17 Floors) & Wing B (15 Floors) Entry Collection",
           description: "Visit flats, collect entries and record Cash vs Online UPI.",
           category: "COLLECTION",
           priority: "HIGH",
@@ -128,15 +154,6 @@ async function main() {
           assignedToId: treasurer?.id ?? null,
           assignedToTag: treasurer?.tagCode ?? "",
           assignedToName: treasurer?.name ?? "",
-          createdByTag: "M-01",
-        },
-        {
-          title: "Confirm Turf Booking & Match Rules",
-          description: "Finalize overs, boundary/wall rules, and team count before auction.",
-          category: "GROUND",
-          priority: "MEDIUM",
-          status: "TODO",
-          estimatedMinutes: 40,
           createdByTag: "M-01",
         },
       ],

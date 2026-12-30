@@ -34,6 +34,9 @@ export interface TournamentConfigClient {
   season: string;
   defaultEntryFee: number;
   wings: string[];
+  upiId: string;
+  upiPayeeName: string;
+  upiQrImage: string;
   rules: TournamentRules;
 }
 

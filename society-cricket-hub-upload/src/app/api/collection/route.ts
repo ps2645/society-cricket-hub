@@ -6,7 +6,7 @@ import { recordActivity } from "@/lib/events";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [flats, players, sections, members] = await Promise.all([
+  const [flats, players, sections, members, config] = await Promise.all([
     prisma.flatUnit.findMany({ orderBy: [{ wing: "asc" }, { floor: "asc" }, { flatNo: "asc" }] }),
     prisma.playerEntry.findMany({
       include: { section: true, team: true },
@@ -14,6 +14,7 @@ export async function GET() {
     }),
     prisma.section.findMany({ orderBy: { sortOrder: "asc" } }),
     prisma.member.findMany({ orderBy: { tagCode: "asc" } }),
+    prisma.tournamentConfig.findUnique({ where: { id: "default" } }),
   ]);
 
   let totalExpected = 0;
@@ -22,10 +23,22 @@ export async function GET() {
   let cashHandedOver = 0;
   let cashHeldByCollectors = 0;
   let pendingAmount = 0;
+  let maleCount = 0;
+  let femaleCount = 0;
+
+  const flatPlayersMap = new Map<string, { id: string; name: string; playerCode: string; gender: string; paymentStatus: string }[]>();
 
   const collectorMap = new Map<
     string,
-    { tag: string; name: string; cashCollected: number; cashHandedOver: number; cashInHand: number; onlineCollected: number; entriesCount: number }
+    {
+      tag: string;
+      name: string;
+      cashCollected: number;
+      cashHandedOver: number;
+      cashInHand: number;
+      onlineCollected: number;
+      entriesCount: number;
+    }
   >();
 
   for (const m of members) {
@@ -41,6 +54,21 @@ export async function GET() {
   }
 
   for (const p of players) {
+    if (p.gender === "FEMALE") femaleCount += 1;
+    else maleCount += 1;
+
+    if (p.flatNo) {
+      const fKey = `${p.wing}-${p.flatNo}`.toUpperCase();
+      if (!flatPlayersMap.has(fKey)) flatPlayersMap.set(fKey, []);
+      flatPlayersMap.get(fKey)!.push({
+        id: p.id,
+        name: p.name,
+        playerCode: p.playerCode,
+        gender: p.gender,
+        paymentStatus: p.paymentStatus,
+      });
+    }
+
     if (p.paymentStatus !== "WAIVED") {
       totalExpected += p.feeAmount;
     }
@@ -79,12 +107,45 @@ export async function GET() {
     }
   }
 
+  const enrichedFlats = flats.map((f) => {
+    const fPlayers = flatPlayersMap.get(f.uniqueKey.toUpperCase()) ?? [];
+    const effectiveStatus =
+      fPlayers.length > 0 && f.visitStatus !== "ABANDONED" && f.visitStatus !== "DOUBLE_FLAT"
+        ? "REGISTERED"
+        : f.visitStatus;
+    return {
+      ...f,
+      visitStatus: effectiveStatus,
+      entryCount: fPlayers.length,
+      players: fPlayers,
+    };
+  });
+
+  const abandonedFlats = enrichedFlats.filter((f) => f.visitStatus === "ABANDONED").length;
+  const doubleFlats = enrichedFlats.filter((f) => f.visitStatus === "DOUBLE_FLAT").length;
+  const activeFlats = enrichedFlats.length - abandonedFlats - doubleFlats;
+  const doneFlats = enrichedFlats.filter((f) => f.visitStatus === "REGISTERED").length;
+  const visitAgainFlats = enrichedFlats.filter((f) => f.visitStatus === "VISIT_AGAIN" || f.visitStatus === "VISITED_INTERESTED").length;
+  const remainingFlats = enrichedFlats.filter((f) => f.visitStatus === "NOT_VISITED").length;
+
   return NextResponse.json({
-    flats,
+    flats: enrichedFlats,
     players,
     sections,
+    fixedFee: config?.defaultEntryFee ?? 500,
+    flatStats: {
+      totalFlats: enrichedFlats.length,
+      activeFlats,
+      doneFlats,
+      visitAgainFlats,
+      remainingFlats,
+      abandonedFlats,
+      doubleFlats,
+    },
     summary: {
       totalEntries: players.length,
+      maleCount,
+      femaleCount,
       paidCount: players.filter((p) => p.paymentStatus === "PAID").length,
       pendingCount: players.filter((p) => p.paymentStatus === "PENDING").length,
       totalExpected,
@@ -105,18 +166,25 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     if (body.action === "generate_flats") {
-      const { wings, floors, unitsPerFloor } = body as { wings: string[]; floors: number; unitsPerFloor: number };
+      const { wing, wings, floors, unitsPerFloor } = body as {
+        wing?: string;
+        wings?: string[];
+        floors: number;
+        unitsPerFloor: number;
+      };
+      const targetWings = wing ? [wing.toUpperCase()] : wings ?? ["A", "B"];
       const createdKeys: string[] = [];
-      for (const wing of wings) {
+
+      for (const w of targetWings) {
         for (let f = 1; f <= floors; f++) {
           for (let u = 1; u <= unitsPerFloor; u++) {
             const flatNo = `${f}${String(u).padStart(2, "0")}`;
-            const uniqueKey = `${wing}-${flatNo}`;
+            const uniqueKey = `${w}-${flatNo}`;
             await prisma.flatUnit.upsert({
               where: { uniqueKey },
               update: {},
               create: {
-                wing,
+                wing: w,
                 floor: f,
                 flatNo,
                 uniqueKey,
@@ -134,8 +202,8 @@ export async function POST(req: NextRequest) {
         memberTag: actor?.tagCode ?? "SYSTEM",
         memberName: actor?.name ?? "Organizer",
         module: "COLLECTION",
-        action: "Generated Flat Matrix",
-        details: `${createdKeys.length} flats across wings ${wings.join(", ")}`,
+        action: `Generated ${createdKeys.length} Flats (${targetWings.join(", ")})`,
+        details: `${floors} floors × ${unitsPerFloor} flats/floor`,
         topic: "collection",
       });
       return NextResponse.json({ count: createdKeys.length });
@@ -148,12 +216,12 @@ export async function POST(req: NextRequest) {
         data: {
           visitStatus,
           ...(notes !== undefined ? { notes } : {}),
-          updatedByTag: actor?.tagCode ?? "VIEWER",
+          updatedByTag: actor?.tagCode ?? "MEMBER",
         },
       });
       await recordActivity({
         memberId: actor?.id ?? null,
-        memberTag: actor?.tagCode ?? "VIEWER",
+        memberTag: actor?.tagCode ?? "MEMBER",
         memberName: actor?.name ?? "Volunteer",
         module: "COLLECTION",
         action: `Marked Flat ${flat.uniqueKey} as ${visitStatus}`,
@@ -163,10 +231,139 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ flat });
     }
 
-    // Create Player Entry
+    const config = await prisma.tournamentConfig.findUnique({ where: { id: "default" } });
+    const fixedFee = config?.defaultEntryFee ?? 500;
+
+    if (body.action === "create_batch") {
+      const {
+        wing,
+        flatNo,
+        paymentStatus,
+        paymentMode,
+        transactionRef,
+        collectedByTag,
+        players: batchPlayers,
+      } = body as {
+        wing: string;
+        flatNo: string;
+        paymentStatus: string;
+        paymentMode: string;
+        transactionRef?: string;
+        collectedByTag?: string;
+        players: {
+          name: string;
+          phone?: string;
+          age?: number | string;
+          gender?: string;
+          role?: string;
+          jerseySize?: string;
+          availability?: string;
+          sectionId?: string;
+        }[];
+      };
+
+      const validPlayers = (batchPlayers || []).filter((p) => p.name && p.name.trim());
+      if (validPlayers.length === 0) {
+        return NextResponse.json({ error: "Add at least one player name" }, { status: 400 });
+      }
+
+      const cleanWing = String(wing || "A").toUpperCase();
+      const cleanFlatNo = String(flatNo || "").trim();
+      const status = (paymentStatus || "PAID").toUpperCase();
+      const mode = status === "PAID" ? (paymentMode || "CASH").toUpperCase() : "NONE";
+      const collectorTag = status === "PAID" ? collectedByTag || actor?.tagCode || "SELF" : "";
+      const ref = String(transactionRef || "").trim();
+
+      let nextIndex = await prisma.playerEntry.count();
+      const createdPlayers = [];
+
+      for (const item of validPlayers) {
+        nextIndex += 1;
+        const playerCode = `P-${String(nextIndex).padStart(3, "0")}`;
+        let basePrice = 100;
+        if (item.sectionId) {
+          const sec = await prisma.section.findUnique({ where: { id: item.sectionId } });
+          if (sec) basePrice = sec.defaultBasePrice;
+        }
+
+        const created = await prisma.playerEntry.create({
+          data: {
+            playerCode,
+            name: item.name.trim(),
+            phone: String(item.phone || "").trim(),
+            wing: cleanWing,
+            flatNo: cleanFlatNo,
+            age: item.age ? Number(item.age) : null,
+            gender: (item.gender || "MALE").toUpperCase(),
+            role: item.role || "ALL_ROUNDER",
+            jerseySize: item.jerseySize || "L",
+            availability: item.availability || "BOTH",
+            sectionId: item.sectionId || null,
+            feeAmount: fixedFee,
+            paymentStatus: status,
+            paymentMode: mode,
+            transactionRef: ref,
+            collectedByMemberId: status === "PAID" ? actor?.id ?? null : null,
+            collectedByTag: collectorTag,
+            collectedAt: status === "PAID" ? new Date() : null,
+            cashHandedOver: mode === "ONLINE",
+            basePrice,
+          },
+          include: { section: true, team: true },
+        });
+        createdPlayers.push(created);
+      }
+
+      if (cleanFlatNo) {
+        const uniqueKey = `${cleanWing}-${cleanFlatNo}`;
+        await prisma.flatUnit.upsert({
+          where: { uniqueKey },
+          update: { visitStatus: "REGISTERED", updatedByTag: actor?.tagCode ?? "SELF" },
+          create: {
+            wing: cleanWing,
+            floor: parseInt(cleanFlatNo.slice(0, -2), 10) || 1,
+            flatNo: cleanFlatNo,
+            uniqueKey,
+            visitStatus: "REGISTERED",
+            updatedByTag: actor?.tagCode ?? "SELF",
+          },
+        });
+      }
+
+      const totalBatchAmount = fixedFee * createdPlayers.length;
+      if (status === "PAID" && totalBatchAmount > 0) {
+        await prisma.financialTransaction.create({
+          data: {
+            type: "INCOME",
+            category: "ENTRY_FEE",
+            title: `Entry Fee (${createdPlayers.length}): ${createdPlayers.map((p) => p.name).join(", ")} (${cleanWing}-${cleanFlatNo || "?"})`,
+            amount: totalBatchAmount,
+            mode: mode === "ONLINE" ? "ONLINE" : "CASH",
+            reference: ref,
+            relatedMemberId: actor?.id ?? null,
+            relatedMemberTag: collectorTag,
+            recordedByTag: actor?.tagCode ?? "SELF",
+          },
+        });
+      }
+
+      await recordActivity({
+        memberId: actor?.id ?? null,
+        memberTag: actor?.tagCode ?? "RESIDENT",
+        memberName: actor?.name ?? "Entry",
+        module: "COLLECTION",
+        action: `Registered ${createdPlayers.length} player${createdPlayers.length > 1 ? "s" : ""} in ${cleanWing}-${cleanFlatNo || "?"}`,
+        details: `${createdPlayers.map((p) => `${p.name} (${p.gender[0]})`).join(", ")} • ${status === "PAID" ? `${mode} ₹${totalBatchAmount}` : `PENDING DUE ₹${totalBatchAmount}`}`,
+        topic: "collection",
+      });
+
+      return NextResponse.json({ players: createdPlayers }, { status: 201 });
+    }
+
+    // Legacy single entry fallback
     const count = await prisma.playerEntry.count();
     const playerCode = `P-${String(count + 1).padStart(3, "0")}`;
-    const feeAmount = Number(body.feeAmount ?? 500);
+    const feeAmount = Number(body.feeAmount ?? fixedFee);
     const paymentStatus = (body.paymentStatus || "PENDING").toUpperCase();
     const paymentMode = paymentStatus === "PAID" ? (body.paymentMode || "CASH").toUpperCase() : "NONE";
     const wing = String(body.wing || "A").toUpperCase();
@@ -186,6 +383,7 @@ export async function POST(req: NextRequest) {
         wing,
         flatNo,
         age: body.age ? Number(body.age) : null,
+        gender: (body.gender || "MALE").toUpperCase(),
         role: body.role || "ALL_ROUNDER",
         battingStyle: body.battingStyle || "Right-Hand",
         bowlingStyle: body.bowlingStyle || "Right-Arm Medium",
@@ -213,7 +411,7 @@ export async function POST(req: NextRequest) {
         update: { visitStatus: "REGISTERED", updatedByTag: actor?.tagCode ?? "SELF" },
         create: {
           wing,
-          floor: parseInt(flatNo.charAt(0), 10) || 1,
+          floor: parseInt(flatNo.slice(0, -2), 10) || 1,
           flatNo,
           uniqueKey,
           visitStatus: "REGISTERED",
@@ -244,7 +442,7 @@ export async function POST(req: NextRequest) {
       memberName: actor?.name ?? "Self Registration",
       module: "COLLECTION",
       action: `Registered ${player.name} (${player.playerCode})`,
-      details: `${wing}-${flatNo || "?"} • ${paymentStatus}${paymentStatus === "PAID" ? ` via ${paymentMode} ₹${feeAmount}` : ""}`,
+      details: `${wing}-${flatNo || "?"} • ${player.gender} • ${paymentStatus}${paymentStatus === "PAID" ? ` via ${paymentMode} ₹${feeAmount}` : ""}`,
       topic: "collection",
     });
 
@@ -328,6 +526,7 @@ export async function PATCH(req: NextRequest) {
         ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
         ...(updates.wing !== undefined ? { wing: updates.wing } : {}),
         ...(updates.flatNo !== undefined ? { flatNo: updates.flatNo } : {}),
+        ...(updates.gender !== undefined ? { gender: String(updates.gender).toUpperCase() } : {}),
         ...(updates.role !== undefined ? { role: updates.role } : {}),
         ...(updates.jerseySize !== undefined ? { jerseySize: updates.jerseySize } : {}),
         ...(updates.availability !== undefined ? { availability: updates.availability } : {}),
@@ -388,6 +587,20 @@ export async function DELETE(req: NextRequest) {
   if (!playerId) return NextResponse.json({ error: "playerId required" }, { status: 400 });
 
   const player = await prisma.playerEntry.delete({ where: { id: playerId } });
+
+  // Recalculate flat status if no entries left in that flat
+  if (player.flatNo) {
+    const remaining = await prisma.playerEntry.count({
+      where: { wing: player.wing, flatNo: player.flatNo },
+    });
+    if (remaining === 0) {
+      await prisma.flatUnit.updateMany({
+        where: { wing: player.wing, flatNo: player.flatNo, visitStatus: "REGISTERED" },
+        data: { visitStatus: "NOT_VISITED" },
+      });
+    }
+  }
+
   await recordActivity({
     memberId: actor?.id ?? null,
     memberTag: actor?.tagCode ?? "ADMIN",

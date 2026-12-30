@@ -30,7 +30,10 @@ export function MembersAndRulesTab() {
     tournamentName: "",
     season: "2026",
     defaultEntryFee: "500",
-    wingsText: "A, B, C, D",
+    wingsText: "A, B",
+    upiId: "",
+    upiPayeeName: "",
+    upiQrImage: "",
     oversPerInnings: "6",
     maxOversPerBowler: "2",
     wideRuns: "1",
@@ -69,6 +72,9 @@ export function MembersAndRulesTab() {
       season: config.season,
       defaultEntryFee: String(config.defaultEntryFee),
       wingsText: config.wings.join(", "),
+      upiId: config.upiId || "",
+      upiPayeeName: config.upiPayeeName || "",
+      upiQrImage: config.upiQrImage || "",
       oversPerInnings: String(config.rules.oversPerInnings),
       maxOversPerBowler: String(config.rules.maxOversPerBowler),
       wideRuns: String(config.rules.wideRuns),
@@ -191,7 +197,10 @@ export function MembersAndRulesTab() {
           tournamentName: cfgForm.tournamentName.trim() || "Premier Society Cup",
           season: cfgForm.season.trim() || "2026",
           defaultEntryFee: toNum(cfgForm.defaultEntryFee, 500, 0),
-          wings: wings.length > 0 ? wings : ["A", "B", "C", "D"],
+          wings: wings.length > 0 ? wings : ["A", "B"],
+          upiId: cfgForm.upiId.trim(),
+          upiPayeeName: cfgForm.upiPayeeName.trim(),
+          upiQrImage: cfgForm.upiQrImage,
           rules: {
             oversPerInnings: toNum(cfgForm.oversPerInnings, 6, 1),
             maxOversPerBowler: toNum(cfgForm.maxOversPerBowler, 2, 1),
@@ -514,7 +523,7 @@ export function MembersAndRulesTab() {
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="block text-xs">
-                Default Fee (₹)
+                Fixed Entry Fee (₹)
                 <input
                   type="number"
                   value={cfgForm.defaultEntryFee}
@@ -539,6 +548,70 @@ export function MembersAndRulesTab() {
                 className="mt-1 w-full rounded border border-slate-200 bg-white px-2.5 py-1.5"
               />
             </label>
+            <div className="border-t border-slate-200 pt-2">
+              <div className="text-[11px] font-bold uppercase text-blue-700">UPI & Dynamic QR Code</div>
+              <label className="mt-1.5 block text-xs">
+                UPI ID / VPA (generates Dynamic Amount QR)
+                <input
+                  placeholder="e.g. society@okaxis"
+                  value={cfgForm.upiId}
+                  onChange={(e) => updateCfg({ upiId: e.target.value })}
+                  className="mt-1 w-full rounded border border-slate-200 bg-white px-2.5 py-1.5"
+                />
+              </label>
+              <label className="mt-1.5 block text-xs">
+                Payee Display Name
+                <input
+                  placeholder="e.g. Society Cricket Committee"
+                  value={cfgForm.upiPayeeName}
+                  onChange={(e) => updateCfg({ upiPayeeName: e.target.value })}
+                  className="mt-1 w-full rounded border border-slate-200 bg-white px-2.5 py-1.5"
+                />
+              </label>
+              <div className="mt-2">
+                <label className="block text-xs">
+                  Upload QR Image (optional backup/static QR)
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const img = new Image();
+                        img.onload = () => {
+                          const canvas = document.createElement("canvas");
+                          const maxDim = 360;
+                          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                          canvas.width = Math.round(img.width * scale);
+                          canvas.height = Math.round(img.height * scale);
+                          const ctx = canvas.getContext("2d");
+                          ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+                          updateCfg({ upiQrImage: canvas.toDataURL("image/png", 0.85) });
+                        };
+                        img.src = String(reader.result);
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="mt-1 block w-full text-[11px] text-slate-600"
+                  />
+                </label>
+                {cfgForm.upiQrImage && (
+                  <div className="mt-2 flex items-center gap-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={cfgForm.upiQrImage} alt="Uploaded QR" className="h-14 w-14 rounded border bg-white object-contain" />
+                    <button
+                      type="button"
+                      onClick={() => updateCfg({ upiQrImage: "" })}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline"
+                    >
+                      Remove QR
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Cricket Scoring Rules */}
